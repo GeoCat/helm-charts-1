@@ -1,0 +1,41 @@
+{{- if .Values.validatorCleanup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: validator-full-reset
+  labels:
+    {{- include "appl.labels" . | nindent 4 }}
+    component: validator-cleanup
+spec:
+  schedule: {{ .Values.validatorCleanup.fullResetSchedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            {{- include "appl.selectorLabels" . | nindent 12 }}
+            component: validator-cleanup
+        spec:
+          serviceAccountName: inspire-validator-maintainer
+          restartPolicy: OnFailure
+          containers:
+          - name: validator-full-reset
+            image: registry.opensuse.org/opensuse/kubectl:1.32
+            command: ["sh", "/scripts/full-reset.sh"]
+            resources:
+              {{- toYaml .Values.validatorCleanup.resources | nindent 14 }}
+            volumeMounts:
+            - name: sdi-validator
+              mountPath: /etf
+            - name: cleanup-script
+              mountPath: /scripts
+          volumes:
+          - name: sdi-validator
+            persistentVolumeClaim:
+              claimName: sdi-validator
+          - name: cleanup-script
+            configMap:
+              name: validator-cleanup-script
+              defaultMode: 0755
+{{- end }}

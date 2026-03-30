@@ -1,0 +1,55 @@
+{{- if .Values.validatorCleanup.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: validator-cleanup-script
+  labels:
+    {{- include "appl.labels" . | nindent 4 }}
+    component: validator-cleanup
+data:
+  cleanup.sh: |
+    #!/bin/sh
+    set -e
+
+    NAMESPACE=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
+    RETENTION_DAYS={{ .Values.validatorCleanup.retentionDays }}
+
+    echo "Scaling down validator deployment..."
+    kubectl scale deployment validator -n "$NAMESPACE" --replicas=0
+
+    echo "Waiting for validator pod to terminate..."
+    kubectl wait --for=delete pod -l component=validator -n "$NAMESPACE" --timeout=300s || true
+
+    echo "Cleaning up old validation results (older than ${RETENTION_DAYS} days)..."
+    find /etf/ds/obj -type f -name 'TestObject-*' -mtime +${RETENTION_DAYS} -exec rm {} \;
+    find /etf/ds/obj -type f -name 'TestRun-*' -mtime +${RETENTION_DAYS} -exec rm {} \;
+    find /etf/ds/obj -type f -name 'TestTaskResult-*' -mtime +${RETENTION_DAYS} -exec rm {} \;
+    find /etf/ds/attachments -mindepth 1 -mtime +${RETENTION_DAYS} -exec rm -rf {} \;
+    find /etf/testdata -mindepth 1 -mtime +${RETENTION_DAYS} -exec rm -rf {} \;
+    rm -rf /etf/ds/db/data/*
+
+    echo "Cleanup complete. Scaling up validator deployment..."
+    kubectl scale deployment validator -n "$NAMESPACE" --replicas=1
+
+    echo "Done."
+
+  full-reset.sh: |
+    #!/bin/sh
+    set -e
+
+    NAMESPACE=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
+
+    echo "Scaling down validator deployment..."
+    kubectl scale deployment validator -n "$NAMESPACE" --replicas=0
+
+    echo "Waiting for validator pod to terminate..."
+    kubectl wait --for=delete pod -l component=validator -n "$NAMESPACE" --timeout=300s || true
+
+    echo "Deleting all contents of /etf/..."
+    rm -rf /etf/*
+
+    echo "Full reset complete. Scaling up validator deployment..."
+    kubectl scale deployment validator -n "$NAMESPACE" --replicas=1
+
+    echo "Done."
+{{- end }}
